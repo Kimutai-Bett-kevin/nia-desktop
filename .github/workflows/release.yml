@@ -65,7 +65,7 @@ jobs:
       # own release/updater-upload logic is broken against this Tauri version
       # (it silently drops the updater archives and latest.json).
       - name: Build Tauri app
-        run: npm run tauri build -- ${{ matrix.args }}
+        run: npm run tauri build -- --bundles all,updater ${{ matrix.args }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
