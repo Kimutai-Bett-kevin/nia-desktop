@@ -65,7 +65,7 @@ jobs:
       # own release/updater-upload logic is broken against this Tauri version
       # (it silently drops the updater archives and latest.json).
       - name: Build Tauri app
-        run: npm run tauri build -- --bundles all,updater ${{ matrix.args }}
+        run: npm run tauri build -- ${{ matrix.args }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -77,18 +77,15 @@ jobs:
         run: |
           set -eu
           echo "Uploading:"
-          find src-tauri/target -type f \( \
-            -path "*/bundle/deb/*.deb" -o -path "*/bundle/rpm/*.rpm" \
-            -o -path "*/bundle/appimage/Nia_*.AppImage" \
-            -o -path "*/bundle/appimage/Nia_*.AppImage.tar.gz" \
-            -o -path "*/bundle/appimage/Nia_*.AppImage.tar.gz.sig" \
-            -o -path "*/bundle/msi/*.msi" \
-            -o -path "*/bundle/nsis/*setup.exe" \
-            -o -path "*/bundle/nsis/*.nsis.zip" \
-            -o -path "*/bundle/nsis/*.nsis.zip.sig" \
-            -o -path "*/bundle/dmg/*.dmg" \
-            -o -path "*/bundle/macos/*.app.tar.gz" \
-            -o -path "*/bundle/macos/*.app.tar.gz.sig" \
+          find src-tauri/target -type f -path "*/bundle/*" ! -path "*/tools/*" \( \
+            -iname "*.deb" -o -iname "*.rpm" \
+            -o -iname "*.appimage" -o -iname "*.appimage.sig" \
+            -o -iname "*.appimage.tar.gz" -o -iname "*.appimage.tar.gz.sig" \
+            -o -iname "*.msi" -o -iname "*.msi.sig" -o -iname "*.msi.zip" -o -iname "*.msi.zip.sig" \
+            -o -iname "*setup.exe" -o -iname "*setup.exe.sig" \
+            -o -iname "*.nsis.zip" -o -iname "*.nsis.zip.sig" \
+            -o -iname "*.dmg" \
+            -o -iname "*.app.tar.gz" -o -iname "*.app.tar.gz.sig" \
             \) -print0 | xargs -0 gh release upload "${{ github.ref_name }}" --repo "${{ github.repository }}" --clobber
 
   publish-latest-json:
@@ -108,17 +105,30 @@ jobs:
 
           assets=$(gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[].name')
 
-          find_asset() {
-            echo "$assets" | grep -i -E "$1" | head -n1
+          # Find the first asset whose name matches a pattern and that also
+          # has a corresponding ".sig" asset (i.e. it's the one that was
+          # actually signed for the updater, not just any matching file).
+          find_signed_asset() {
+            for pattern in "$@"; do
+              candidate=$(echo "$assets" | grep -i -E "$pattern" | head -n1)
+              if [ -n "$candidate" ] && echo "$assets" | grep -qxF "$candidate.sig"; then
+                echo "$candidate"
+                return 0
+              fi
+            done
+            return 1
           }
 
           sig() {
             curl -sL "$BASE/$1"
           }
 
-          LINUX_ARCHIVE=$(find_asset '\.appimage\.tar\.gz$')
-          WINDOWS_ARCHIVE=$(find_asset '-setup\.nsis\.zip$')
-          MACOS_ARCHIVE=$(find_asset '\.app\.tar\.gz$')
+          # Tauri signs either the installer file directly, or an
+          # archive-wrapped copy of it, depending on version/config; try the
+          # direct form first, then the archive form.
+          LINUX_ARCHIVE=$(find_signed_asset '\.appimage$' '\.appimage\.tar\.gz$') || LINUX_ARCHIVE=""
+          WINDOWS_ARCHIVE=$(find_signed_asset '\.msi$' '-setup\.exe$' '-setup\.nsis\.zip$') || WINDOWS_ARCHIVE=""
+          MACOS_ARCHIVE=$(find_signed_asset '\.app\.tar\.gz$') || MACOS_ARCHIVE=""
 
           echo "linux archive: $LINUX_ARCHIVE"
           echo "windows archive: $WINDOWS_ARCHIVE"
