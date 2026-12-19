@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nia</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <!-- Orb: idle state, draggable, no window chrome. -->
+    <div id="orb" data-tauri-drag-region class="orb" data-state="idle">
+      <div class="orb-core"></div>
+      <div class="orb-ring"></div>
+      <div class="mic-badge" id="mic-badge" title="Microphone paused" hidden>&#9208;</div>
+    </div>
+
+    <!-- Panel: hidden until the orb is clicked / hotkey toggled. -->
+    <section id="panel" class="panel" hidden>
+      <header class="panel-header" data-tauri-drag-region>
+        <div class="panel-title">
+          <span class="dot-small" id="status-dot"></span>
+          <span id="status-label">Idle</span>
+        </div>
+        <div class="panel-controls">
+          <button id="mute-btn" class="icon-btn" title="Pause microphone">&#127908;</button>
+          <button id="settings-btn" class="icon-btn" title="Settings">&#9881;</button>
+          <button id="close-btn" class="icon-btn" title="Close">&#10005;</button>
+        </div>
+      </header>
+
+      <div id="transcript" class="transcript">
+        <p class="placeholder">
+          Nia is a prototype shell. Voice and chat aren't wired up yet &mdash;
+          use the buttons below to preview the idle / listening / speaking states.
+        </p>
+      </div>
+
+      <footer class="panel-footer">
+        <div class="demo-controls">
+          <button class="chip" data-demo="idle">Idle</button>
+          <button class="chip" data-demo="listening">Listening</button>
+          <button class="chip" data-demo="speaking">Speaking</button>
+        </div>
+        <button id="talk-btn" class="talk-btn">Hold to talk</button>
+      </footer>
+    </section>
+  </body>
+</html>
