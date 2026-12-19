@@ -77,10 +77,10 @@ jobs:
         run: |
           set -eu
           echo "Uploading:"
-          find src-tauri/target -type f \( \
+          find src-tauri/target -type f -path "*/bundle/*" \( \
             -iname "*.deb" -o -iname "*.rpm" \
             -o -iname "*.appimage" -o -iname "*.appimage.tar.gz" -o -iname "*.appimage.tar.gz.sig" \
-            -o -iname "*.msi" -o -iname "*.exe" -o -iname "*.nsis.zip" -o -iname "*.nsis.zip.sig" \
+            -o -iname "*.msi" -o -iname "*setup.exe" -o -iname "*.nsis.zip" -o -iname "*.nsis.zip.sig" \
             -o -iname "*.dmg" -o -iname "*.app.tar.gz" -o -iname "*.app.tar.gz.sig" \
             \) -print0 | tee /dev/stderr | xargs -0 gh release upload "${{ github.ref_name }}" --repo "${{ github.repository }}" --clobber
 
