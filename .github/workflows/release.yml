@@ -76,15 +76,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          FILES=$(find src-tauri/target -type f \( \
+          echo "Uploading:"
+          find src-tauri/target -type f \( \
             -iname "*.deb" -o -iname "*.rpm" \
             -o -iname "*.appimage" -o -iname "*.appimage.tar.gz" -o -iname "*.appimage.tar.gz.sig" \
             -o -iname "*.msi" -o -iname "*.exe" -o -iname "*.nsis.zip" -o -iname "*.nsis.zip.sig" \
             -o -iname "*.dmg" -o -iname "*.app.tar.gz" -o -iname "*.app.tar.gz.sig" \
-            \))
-          echo "Uploading:"
-          echo "$FILES"
-          echo "$FILES" | xargs -d '\n' gh release upload "${{ github.ref_name }}" --repo "${{ github.repository }}" --clobber
+            \) -print0 | tee /dev/stderr | xargs -0 gh release upload "${{ github.ref_name }}" --repo "${{ github.repository }}" --clobber
 
   publish-latest-json:
     needs: release
