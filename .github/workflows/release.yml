@@ -56,3 +56,72 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+      # tauri-action@v0 does not reliably upload the updater archives/latest.json
+      # for this Tauri version, so upload the updater artifacts ourselves and
+      # assemble latest.json in a follow-up job.
+      - name: Upload updater artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          case "${{ matrix.platform }}" in
+            ubuntu-22.04)
+              FILE="src-tauri/target/release/bundle/appimage/Nia_0.1.0_amd64.AppImage.tar.gz"
+              ;;
+            windows-latest)
+              FILE="src-tauri/target/release/bundle/nsis/Nia_0.1.0_x64-setup.nsis.zip"
+              ;;
+            macos-latest)
+              FILE="src-tauri/target/universal-apple-darwin/release/bundle/macos/Nia.app.tar.gz"
+              ;;
+          esac
+          gh release upload "${{ github.ref_name }}" "$FILE" "$FILE.sig" --repo "${{ github.repository }}" --clobber
+
+  publish-latest-json:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build and upload latest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          TAG="${{ github.ref_name }}"
+          VERSION="${TAG#v}"
+          REPO="${{ github.repository }}"
+          BASE="https://github.com/$REPO/releases/download/$TAG"
+
+          sig() {
+            curl -sL "$BASE/$1"
+          }
+
+          cat > latest.json <<JSON
+          {
+            "version": "$VERSION",
+            "notes": "See the release page for details.",
+            "pub_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "platforms": {
+              "linux-x86_64": {
+                "signature": "$(sig Nia_${VERSION}_amd64.AppImage.tar.gz.sig)",
+                "url": "$BASE/Nia_${VERSION}_amd64.AppImage.tar.gz"
+              },
+              "windows-x86_64": {
+                "signature": "$(sig Nia_${VERSION}_x64-setup.nsis.zip.sig)",
+                "url": "$BASE/Nia_${VERSION}_x64-setup.nsis.zip"
+              },
+              "darwin-x86_64": {
+                "signature": "$(sig Nia.app.tar.gz.sig)",
+                "url": "$BASE/Nia.app.tar.gz"
+              },
+              "darwin-aarch64": {
+                "signature": "$(sig Nia.app.tar.gz.sig)",
+                "url": "$BASE/Nia.app.tar.gz"
+              }
+            }
+          }
+          JSON
+
+          gh release upload "$TAG" latest.json --repo "$REPO" --clobber
