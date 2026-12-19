@@ -68,15 +68,22 @@ jobs:
           set -eu
           case "${{ matrix.platform }}" in
             ubuntu-22.04)
-              FILE="src-tauri/target/release/bundle/appimage/Nia_0.1.0_amd64.AppImage.tar.gz"
+              PATTERN="*.AppImage.tar.gz"
               ;;
             windows-latest)
-              FILE="src-tauri/target/release/bundle/nsis/Nia_0.1.0_x64-setup.nsis.zip"
+              PATTERN="*-setup.nsis.zip"
               ;;
             macos-latest)
-              FILE="src-tauri/target/universal-apple-darwin/release/bundle/macos/Nia.app.tar.gz"
+              PATTERN="*.app.tar.gz"
               ;;
           esac
+          FILE=$(find src-tauri/target -iname "$PATTERN" ! -iname "*.sig" | head -n1)
+          echo "Found updater archive: $FILE"
+          if [ -z "$FILE" ]; then
+            echo "No updater archive matching $PATTERN found under src-tauri/target:"
+            find src-tauri/target -iname "*.tar.gz*" -o -iname "*.zip*"
+            exit 1
+          fi
           gh release upload "${{ github.ref_name }}" "$FILE" "$FILE.sig" --repo "${{ github.repository }}" --clobber
 
   publish-latest-json:
@@ -94,9 +101,24 @@ jobs:
           REPO="${{ github.repository }}"
           BASE="https://github.com/$REPO/releases/download/$TAG"
 
+          assets=$(gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[].name')
+
+          find_asset() {
+            # $1: glob pattern (shell-matched against each asset name)
+            echo "$assets" | grep -i -E "$1" | head -n1
+          }
+
           sig() {
             curl -sL "$BASE/$1"
           }
+
+          LINUX_ARCHIVE=$(find_asset '\.AppImage\.tar\.gz$')
+          WINDOWS_ARCHIVE=$(find_asset '-setup\.nsis\.zip$')
+          MACOS_ARCHIVE=$(find_asset '\.app\.tar\.gz$')
+
+          echo "linux archive: $LINUX_ARCHIVE"
+          echo "windows archive: $WINDOWS_ARCHIVE"
+          echo "macos archive: $MACOS_ARCHIVE"
 
           cat > latest.json <<JSON
           {
@@ -105,20 +127,20 @@ jobs:
             "pub_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "platforms": {
               "linux-x86_64": {
-                "signature": "$(sig Nia_${VERSION}_amd64.AppImage.tar.gz.sig)",
-                "url": "$BASE/Nia_${VERSION}_amd64.AppImage.tar.gz"
+                "signature": "$(sig "$LINUX_ARCHIVE.sig")",
+                "url": "$BASE/$LINUX_ARCHIVE"
               },
               "windows-x86_64": {
-                "signature": "$(sig Nia_${VERSION}_x64-setup.nsis.zip.sig)",
-                "url": "$BASE/Nia_${VERSION}_x64-setup.nsis.zip"
+                "signature": "$(sig "$WINDOWS_ARCHIVE.sig")",
+                "url": "$BASE/$WINDOWS_ARCHIVE"
               },
               "darwin-x86_64": {
-                "signature": "$(sig Nia.app.tar.gz.sig)",
-                "url": "$BASE/Nia.app.tar.gz"
+                "signature": "$(sig "$MACOS_ARCHIVE.sig")",
+                "url": "$BASE/$MACOS_ARCHIVE"
               },
               "darwin-aarch64": {
-                "signature": "$(sig Nia.app.tar.gz.sig)",
-                "url": "$BASE/Nia.app.tar.gz"
+                "signature": "$(sig "$MACOS_ARCHIVE.sig")",
+                "url": "$BASE/$MACOS_ARCHIVE"
               }
             }
           }
