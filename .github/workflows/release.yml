@@ -10,7 +10,22 @@ permissions:
   contents: write
 
 jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          gh release create "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" \
+            --title "Nia ${{ github.ref_name }}" \
+            --notes "See CHANGELOG or commit history for details." \
+            --draft
+
   release:
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
@@ -45,52 +60,37 @@ jobs:
       - name: Install frontend dependencies
         run: npm install
 
-      - uses: tauri-apps/tauri-action@v0
+      # Build directly with the Tauri CLI (not tauri-action) so we have full
+      # control over which artifacts get uploaded where: tauri-action@v0's
+      # own release/updater-upload logic is broken against this Tauri version
+      # (it silently drops the updater archives and latest.json).
+      - name: Build Tauri app
+        run: npm run tauri build -- ${{ matrix.args }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Nia ${{ github.ref_name }}"
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
 
-      # tauri-action@v0 does not reliably upload the updater archives/latest.json
-      # for this Tauri version, so upload the updater artifacts ourselves and
-      # assemble latest.json in a follow-up job.
-      - name: Upload updater artifacts
+      - name: Upload release assets
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          case "${{ matrix.platform }}" in
-            ubuntu-22.04)
-              PATTERN="*.AppImage.tar.gz"
-              ;;
-            windows-latest)
-              PATTERN="*-setup.nsis.zip"
-              ;;
-            macos-latest)
-              PATTERN="*.app.tar.gz"
-              ;;
-          esac
-          FILE=$(find src-tauri/target -iname "$PATTERN" ! -iname "*.sig" | head -n1)
-          echo "Found updater archive: $FILE"
-          if [ -z "$FILE" ]; then
-            echo "No updater archive matching $PATTERN found under src-tauri/target:"
-            find src-tauri/target -iname "*.tar.gz*" -o -iname "*.zip*"
-            exit 1
-          fi
-          gh release upload "${{ github.ref_name }}" "$FILE" "$FILE.sig" --repo "${{ github.repository }}" --clobber
+          FILES=$(find src-tauri/target -type f \( \
+            -iname "*.deb" -o -iname "*.rpm" \
+            -o -iname "*.appimage" -o -iname "*.appimage.tar.gz" -o -iname "*.appimage.tar.gz.sig" \
+            -o -iname "*.msi" -o -iname "*.exe" -o -iname "*.nsis.zip" -o -iname "*.nsis.zip.sig" \
+            -o -iname "*.dmg" -o -iname "*.app.tar.gz" -o -iname "*.app.tar.gz.sig" \
+            \))
+          echo "Uploading:"
+          echo "$FILES"
+          echo "$FILES" | xargs -d '\n' gh release upload "${{ github.ref_name }}" --repo "${{ github.repository }}" --clobber
 
   publish-latest-json:
     needs: release
     runs-on: ubuntu-latest
     steps:
-      - name: Build and upload latest.json
+      - name: Build latest.json and publish release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -104,7 +104,6 @@ jobs:
           assets=$(gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[].name')
 
           find_asset() {
-            # $1: glob pattern (shell-matched against each asset name)
             echo "$assets" | grep -i -E "$1" | head -n1
           }
 
@@ -112,13 +111,19 @@ jobs:
             curl -sL "$BASE/$1"
           }
 
-          LINUX_ARCHIVE=$(find_asset '\.AppImage\.tar\.gz$')
+          LINUX_ARCHIVE=$(find_asset '\.appimage\.tar\.gz$')
           WINDOWS_ARCHIVE=$(find_asset '-setup\.nsis\.zip$')
           MACOS_ARCHIVE=$(find_asset '\.app\.tar\.gz$')
 
           echo "linux archive: $LINUX_ARCHIVE"
           echo "windows archive: $WINDOWS_ARCHIVE"
           echo "macos archive: $MACOS_ARCHIVE"
+
+          if [ -z "$LINUX_ARCHIVE" ] || [ -z "$WINDOWS_ARCHIVE" ] || [ -z "$MACOS_ARCHIVE" ]; then
+            echo "One or more updater archives missing from release assets:"
+            echo "$assets"
+            exit 1
+          fi
 
           cat > latest.json <<JSON
           {
@@ -147,3 +152,4 @@ jobs:
           JSON
 
           gh release upload "$TAG" latest.json --repo "$REPO" --clobber
+          gh release edit "$TAG" --repo "$REPO" --draft=false
