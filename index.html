@@ -15,8 +15,16 @@
         <div class="panel-title"><span id="signin-title">Sign in to Nia</span></div>
       </header>
       <form id="signin-form" class="signin-form">
+        <input id="signin-username" type="text" placeholder="Username" autocomplete="nickname" hidden />
         <input id="signin-email" type="email" placeholder="Email" autocomplete="username" required />
         <input id="signin-password" type="password" placeholder="Password" autocomplete="current-password" required />
+        <input
+          id="signin-confirm-password"
+          type="password"
+          placeholder="Confirm password"
+          autocomplete="new-password"
+          hidden
+        />
         <button type="submit" id="signin-submit">Sign in</button>
         <button type="button" id="forgot-password-btn" class="link-btn">Forgot password?</button>
         <button type="button" id="toggle-mode-btn" class="link-btn">Don't have an account? Sign up</button>

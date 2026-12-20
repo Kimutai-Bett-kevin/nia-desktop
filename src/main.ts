@@ -8,6 +8,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  updateProfile,
 } from "firebase/auth";
 import { auth } from "./firebase";
 import { VoiceClient } from "./voice";
@@ -16,8 +17,10 @@ const appWindow = getCurrentWindow();
 
 const signinSection = document.querySelector<HTMLElement>("#signin")!;
 const signinForm = document.querySelector<HTMLFormElement>("#signin-form")!;
+const signinUsername = document.querySelector<HTMLInputElement>("#signin-username")!;
 const signinEmail = document.querySelector<HTMLInputElement>("#signin-email")!;
 const signinPassword = document.querySelector<HTMLInputElement>("#signin-password")!;
+const signinConfirmPassword = document.querySelector<HTMLInputElement>("#signin-confirm-password")!;
 const signinSubmit = document.querySelector<HTMLButtonElement>("#signin-submit")!;
 const signinTitle = document.querySelector<HTMLSpanElement>("#signin-title")!;
 const toggleModeBtn = document.querySelector<HTMLButtonElement>("#toggle-mode-btn")!;
@@ -123,6 +126,10 @@ function setSignUpMode(enabled: boolean) {
   signinTitle.textContent = enabled ? "Create your Nia account" : "Sign in to Nia";
   signinSubmit.textContent = enabled ? "Sign up" : "Sign in";
   toggleModeBtn.textContent = enabled ? "Already have an account? Sign in" : "Don't have an account? Sign up";
+  signinUsername.hidden = !enabled;
+  signinUsername.required = enabled;
+  signinConfirmPassword.hidden = !enabled;
+  signinConfirmPassword.required = enabled;
   signinError.hidden = true;
 }
 
@@ -130,15 +137,24 @@ toggleModeBtn.addEventListener("click", () => setSignUpMode(!signUpMode));
 
 signinForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  signinSubmit.disabled = true;
   signinError.hidden = true;
+
+  if (signUpMode && signinPassword.value !== signinConfirmPassword.value) {
+    signinError.textContent = "Passwords don't match.";
+    signinError.hidden = false;
+    return;
+  }
+
+  signinSubmit.disabled = true;
   try {
     if (signUpMode) {
-      await createUserWithEmailAndPassword(auth, signinEmail.value, signinPassword.value);
+      const credential = await createUserWithEmailAndPassword(auth, signinEmail.value, signinPassword.value);
+      await updateProfile(credential.user, { displayName: signinUsername.value });
     } else {
       await signInWithEmailAndPassword(auth, signinEmail.value, signinPassword.value);
     }
     signinPassword.value = "";
+    signinConfirmPassword.value = "";
   } catch (err) {
     const code = (err as { code?: string }).code;
     signinError.textContent =
