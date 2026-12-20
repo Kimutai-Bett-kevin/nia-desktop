@@ -119,8 +119,13 @@ jobs:
             return 1
           }
 
+          # Fetch signature content via the authenticated API (not an
+          # anonymous download of $BASE/...): the release is still a draft
+          # at this point, so a plain curl to the public URL 404s even on a
+          # public repo.
           sig() {
-            curl -sL "$BASE/$1"
+            asset_id=$(gh api "repos/$REPO/releases/tags/$TAG" -q ".assets[] | select(.name==\"$1\") | .id")
+            gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$asset_id"
           }
 
           # Tauri signs either the installer file directly, or an
