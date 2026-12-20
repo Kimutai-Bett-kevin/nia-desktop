@@ -9,8 +9,22 @@
   </head>
 
   <body>
+    <!-- Sign-in: shown instead of the orb until a client is authenticated. -->
+    <section id="signin" class="signin" hidden>
+      <header class="panel-header" data-tauri-drag-region>
+        <div class="panel-title"><span>Sign in to Nia</span></div>
+      </header>
+      <form id="signin-form" class="signin-form">
+        <input id="signin-email" type="email" placeholder="Email" autocomplete="username" required />
+        <input id="signin-password" type="password" placeholder="Password" autocomplete="current-password" required />
+        <button type="submit" id="signin-submit">Sign in</button>
+        <button type="button" id="forgot-password-btn" class="link-btn">Forgot password?</button>
+        <p id="signin-error" class="signin-error" hidden></p>
+      </form>
+    </section>
+
     <!-- Orb: idle state, draggable, no window chrome. -->
-    <div id="orb" data-tauri-drag-region class="orb" data-state="idle">
+    <div id="orb" data-tauri-drag-region class="orb" data-state="idle" hidden>
       <div class="orb-core"></div>
       <div class="orb-ring"></div>
       <div class="mic-badge" id="mic-badge" title="Microphone paused" hidden>&#9208;</div>
@@ -26,6 +40,7 @@
         <div class="panel-controls">
           <button id="mute-btn" class="icon-btn" title="Pause microphone">&#127908;</button>
           <button id="settings-btn" class="icon-btn" title="Settings">&#9881;</button>
+          <button id="signout-btn" class="icon-btn" title="Sign out">&#9211;</button>
           <button id="close-btn" class="icon-btn" title="Close">&#10005;</button>
         </div>
       </header>

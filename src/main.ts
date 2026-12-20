@@ -2,9 +2,20 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { auth } from "./firebase";
 import { VoiceClient } from "./voice";
 
 const appWindow = getCurrentWindow();
+
+const signinSection = document.querySelector<HTMLElement>("#signin")!;
+const signinForm = document.querySelector<HTMLFormElement>("#signin-form")!;
+const signinEmail = document.querySelector<HTMLInputElement>("#signin-email")!;
+const signinPassword = document.querySelector<HTMLInputElement>("#signin-password")!;
+const signinSubmit = document.querySelector<HTMLButtonElement>("#signin-submit")!;
+const signinError = document.querySelector<HTMLParagraphElement>("#signin-error")!;
+const signoutBtn = document.querySelector<HTMLButtonElement>("#signout-btn")!;
+const forgotPasswordBtn = document.querySelector<HTMLButtonElement>("#forgot-password-btn")!;
 
 const orb = document.querySelector<HTMLDivElement>("#orb")!;
 const micBadge = document.querySelector<HTMLDivElement>("#mic-badge")!;
@@ -49,6 +60,10 @@ const voiceClient = new VoiceClient({
   onError: (message) => {
     showTranscriptMessage(message);
   },
+  getIdToken: async () => {
+    const user = auth.currentUser;
+    return user ? user.getIdToken() : null;
+  },
 });
 
 async function openPanel() {
@@ -66,6 +81,70 @@ async function closePanel() {
   orb.hidden = false;
   await invoke("collapse_to_orb");
 }
+
+async function showSignIn() {
+  panelOpen = false;
+  panel.hidden = true;
+  orb.hidden = true;
+  signinSection.hidden = false;
+  await invoke("expand_panel");
+}
+
+async function showOrb() {
+  signinSection.hidden = true;
+  panel.hidden = true;
+  orb.hidden = false;
+  panelOpen = false;
+  await invoke("collapse_to_orb");
+}
+
+onAuthStateChanged(auth, (user) => {
+  if (user) {
+    showOrb();
+  } else {
+    voiceClient.dispose();
+    showSignIn();
+  }
+});
+
+signinForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  signinSubmit.disabled = true;
+  signinError.hidden = true;
+  try {
+    await signInWithEmailAndPassword(auth, signinEmail.value, signinPassword.value);
+    signinPassword.value = "";
+  } catch {
+    signinError.textContent = "Sign-in failed. Check your email and password.";
+    signinError.hidden = false;
+  } finally {
+    signinSubmit.disabled = false;
+  }
+});
+
+forgotPasswordBtn.addEventListener("click", async () => {
+  signinError.hidden = true;
+  if (!signinEmail.value) {
+    signinError.textContent = "Enter your email above first, then click Forgot password.";
+    signinError.hidden = false;
+    return;
+  }
+  try {
+    await sendPasswordResetEmail(auth, signinEmail.value);
+    signinError.textContent = "Check your email for a password reset link.";
+    signinError.hidden = false;
+  } catch {
+    // Firebase intentionally doesn't distinguish "no such account" from
+    // success here, to avoid leaking which emails have accounts.
+    signinError.textContent = "If that email has an account, a reset link was sent.";
+    signinError.hidden = false;
+  }
+});
+
+signoutBtn.addEventListener("click", () => {
+  closePanel();
+  signOut(auth);
+});
 
 orb.addEventListener("click", (e) => {
   // Avoid treating a drag-release as a click; Tauri's drag region handles the actual drag.
@@ -99,6 +178,7 @@ talkBtn.addEventListener("mouseup", () => {
 
 // Alt+Shift+N (registered on the Rust side) asks the frontend to toggle the panel.
 appWindow.listen("toggle-panel", () => {
+  if (!auth.currentUser) return; // sign-in is already forced open
   if (panelOpen) {
     closePanel();
   } else {

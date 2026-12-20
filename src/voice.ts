@@ -3,7 +3,6 @@
 // Wire protocol matches nia-backend/main.py's /ws/voice handler.
 
 const BACKEND_WS = import.meta.env.VITE_NIA_BACKEND_WS as string | undefined;
-const CLIENT_TOKEN = import.meta.env.VITE_NIA_CLIENT_TOKEN as string | undefined;
 
 const MIC_SAMPLE_RATE = 16000;
 const PLAYBACK_SAMPLE_RATE = 24000;
@@ -13,6 +12,9 @@ export type VoiceClientState = "idle" | "listening" | "speaking" | "error";
 export interface VoiceClientCallbacks {
   onState: (state: VoiceClientState) => void;
   onError: (message: string) => void;
+  // Returns the signed-in client's current Firebase ID token, or null if
+  // nobody is signed in. Called fresh for every connection attempt.
+  getIdToken: () => Promise<string | null>;
 }
 
 function floatTo16BitPCM(input: Float32Array): ArrayBuffer {
@@ -51,22 +53,27 @@ export class VoiceClient {
     this.callbacks = callbacks;
   }
 
-  private ensureSocket(): Promise<void> {
+  private async ensureSocket(): Promise<void> {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      return Promise.resolve();
+      return;
     }
     if (this.socketReady) return this.socketReady;
 
     if (!BACKEND_WS) {
       const message = "Voice backend URL is not configured (VITE_NIA_BACKEND_WS).";
       this.callbacks.onError(message);
-      return Promise.reject(new Error(message));
+      throw new Error(message);
+    }
+
+    const idToken = await this.callbacks.getIdToken();
+    if (!idToken) {
+      const message = "You're not signed in.";
+      this.callbacks.onError(message);
+      throw new Error(message);
     }
 
     this.socketReady = new Promise((resolve, reject) => {
-      const url = CLIENT_TOKEN
-        ? `${BACKEND_WS}?token=${encodeURIComponent(CLIENT_TOKEN)}`
-        : BACKEND_WS;
+      const url = `${BACKEND_WS}?token=${encodeURIComponent(idToken)}`;
       const ws = new WebSocket(url);
       ws.binaryType = "arraybuffer";
 
