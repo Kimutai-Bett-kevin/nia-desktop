@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { VoiceClient } from "./voice";
 
 const appWindow = getCurrentWindow();
 
@@ -13,21 +14,42 @@ const muteBtn = document.querySelector<HTMLButtonElement>("#mute-btn")!;
 const closeBtn = document.querySelector<HTMLButtonElement>("#close-btn")!;
 const settingsBtn = document.querySelector<HTMLButtonElement>("#settings-btn")!;
 const talkBtn = document.querySelector<HTMLButtonElement>("#talk-btn")!;
-const demoChips = document.querySelectorAll<HTMLButtonElement>("[data-demo]");
+const transcript = document.querySelector<HTMLDivElement>("#transcript")!;
 
-type VoiceState = "idle" | "listening" | "speaking" | "muted";
+type VoiceState = "idle" | "listening" | "speaking" | "muted" | "error";
 
 let panelOpen = false;
 let muted = false;
-let voiceState: VoiceState = "idle";
 
 function setVoiceState(state: VoiceState) {
-  voiceState = state;
   orb.dataset.state = state;
   panel.dataset.state = state;
   statusLabel.textContent =
-    state === "idle" ? "Idle" : state === "listening" ? "Listening" : state === "speaking" ? "Speaking" : "Muted";
+    state === "idle"
+      ? "Idle"
+      : state === "listening"
+        ? "Listening"
+        : state === "speaking"
+          ? "Speaking"
+          : state === "error"
+            ? "Error"
+            : "Muted";
 }
+
+function showTranscriptMessage(text: string) {
+  transcript.innerHTML = `<p class="placeholder">${text}</p>`;
+}
+
+const voiceClient = new VoiceClient({
+  onState: (state) => {
+    if (muted) return;
+    setVoiceState(state);
+    if (state === "idle") showTranscriptMessage("Listening for the next turn. Hold the button below to talk.");
+  },
+  onError: (message) => {
+    showTranscriptMessage(message);
+  },
+});
 
 async function openPanel() {
   if (panelOpen) return;
@@ -62,26 +84,17 @@ muteBtn.addEventListener("click", () => {
   muted = !muted;
   micBadge.hidden = !muted;
   muteBtn.textContent = muted ? "\u{1F507}" : "\u{1F3A4}";
+  if (muted) voiceClient.endTurn();
   setVoiceState(muted ? "muted" : "idle");
 });
 
 talkBtn.addEventListener("mousedown", () => {
   if (muted) return;
-  setVoiceState("listening");
+  voiceClient.startTurn();
 });
 talkBtn.addEventListener("mouseup", () => {
   if (muted) return;
-  setVoiceState("speaking");
-  window.setTimeout(() => {
-    if (voiceState === "speaking") setVoiceState("idle");
-  }, 1500);
-});
-
-demoChips.forEach((chip) => {
-  chip.addEventListener("click", () => {
-    const state = chip.dataset.demo as VoiceState;
-    setVoiceState(muted ? "muted" : state);
-  });
+  voiceClient.endTurn();
 });
 
 // Alt+Shift+N (registered on the Rust side) asks the frontend to toggle the panel.
