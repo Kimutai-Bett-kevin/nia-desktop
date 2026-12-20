@@ -12,13 +12,14 @@
     <!-- Sign-in: shown instead of the orb until a client is authenticated. -->
     <section id="signin" class="signin" hidden>
       <header class="panel-header" data-tauri-drag-region>
-        <div class="panel-title"><span>Sign in to Nia</span></div>
+        <div class="panel-title"><span id="signin-title">Sign in to Nia</span></div>
       </header>
       <form id="signin-form" class="signin-form">
         <input id="signin-email" type="email" placeholder="Email" autocomplete="username" required />
         <input id="signin-password" type="password" placeholder="Password" autocomplete="current-password" required />
         <button type="submit" id="signin-submit">Sign in</button>
         <button type="button" id="forgot-password-btn" class="link-btn">Forgot password?</button>
+        <button type="button" id="toggle-mode-btn" class="link-btn">Don't have an account? Sign up</button>
         <p id="signin-error" class="signin-error" hidden></p>
       </form>
     </section>

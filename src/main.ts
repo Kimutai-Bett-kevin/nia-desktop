@@ -2,7 +2,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+} from "firebase/auth";
 import { auth } from "./firebase";
 import { VoiceClient } from "./voice";
 
@@ -13,6 +19,8 @@ const signinForm = document.querySelector<HTMLFormElement>("#signin-form")!;
 const signinEmail = document.querySelector<HTMLInputElement>("#signin-email")!;
 const signinPassword = document.querySelector<HTMLInputElement>("#signin-password")!;
 const signinSubmit = document.querySelector<HTMLButtonElement>("#signin-submit")!;
+const signinTitle = document.querySelector<HTMLSpanElement>("#signin-title")!;
+const toggleModeBtn = document.querySelector<HTMLButtonElement>("#toggle-mode-btn")!;
 const signinError = document.querySelector<HTMLParagraphElement>("#signin-error")!;
 const signoutBtn = document.querySelector<HTMLButtonElement>("#signout-btn")!;
 const forgotPasswordBtn = document.querySelector<HTMLButtonElement>("#forgot-password-btn")!;
@@ -103,19 +111,44 @@ onAuthStateChanged(auth, (user) => {
     showOrb();
   } else {
     voiceClient.dispose();
+    setSignUpMode(false);
     showSignIn();
   }
 });
+
+let signUpMode = false;
+
+function setSignUpMode(enabled: boolean) {
+  signUpMode = enabled;
+  signinTitle.textContent = enabled ? "Create your Nia account" : "Sign in to Nia";
+  signinSubmit.textContent = enabled ? "Sign up" : "Sign in";
+  toggleModeBtn.textContent = enabled ? "Already have an account? Sign in" : "Don't have an account? Sign up";
+  signinError.hidden = true;
+}
+
+toggleModeBtn.addEventListener("click", () => setSignUpMode(!signUpMode));
 
 signinForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   signinSubmit.disabled = true;
   signinError.hidden = true;
   try {
-    await signInWithEmailAndPassword(auth, signinEmail.value, signinPassword.value);
+    if (signUpMode) {
+      await createUserWithEmailAndPassword(auth, signinEmail.value, signinPassword.value);
+    } else {
+      await signInWithEmailAndPassword(auth, signinEmail.value, signinPassword.value);
+    }
     signinPassword.value = "";
-  } catch {
-    signinError.textContent = "Sign-in failed. Check your email and password.";
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    signinError.textContent =
+      code === "auth/email-already-in-use"
+        ? "That email already has an account. Try signing in instead."
+        : code === "auth/weak-password"
+          ? "Password must be at least 6 characters."
+          : signUpMode
+            ? "Could not create that account. Check the email and password."
+            : "Sign-in failed. Check your email and password.";
     signinError.hidden = false;
   } finally {
     signinSubmit.disabled = false;
