@@ -107,6 +107,12 @@ jobs:
 
           assets=$(gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[].name')
 
+          # The release is still a draft here: GitHub's REST API doesn't
+          # expose a draft release via /releases/tags/{tag} (404), only by
+          # its numeric id. Resolve that once and use it everywhere below,
+          # instead of repeatedly hitting the tag-based endpoint.
+          RELEASE_ID=$(gh release view "$TAG" --repo "$REPO" --json databaseId -q '.databaseId')
+
           # Find the first asset whose name matches a pattern and that also
           # has a corresponding ".sig" asset (i.e. it's the one that was
           # actually signed for the updater, not just any matching file).
@@ -126,7 +132,11 @@ jobs:
           # at this point, so a plain curl to the public URL 404s even on a
           # public repo.
           sig() {
-            asset_id=$(gh api "repos/$REPO/releases/tags/$TAG" -q ".assets[] | select(.name==\"$1\") | .id")
+            asset_id=$(gh api "repos/$REPO/releases/$RELEASE_ID" -q ".assets[] | select(.name==\"$1\") | .id")
+            if [ -z "$asset_id" ]; then
+              echo "No asset id found for $1" >&2
+              return 1
+            fi
             gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$asset_id"
           }
 
@@ -147,6 +157,19 @@ jobs:
             exit 1
           fi
 
+          # Fetch every signature up front and fail loudly if any is blank,
+          # instead of silently baking a broken (empty-signature) latest.json
+          # that every client's updater would then quietly reject.
+          LINUX_SIG=$(sig "$LINUX_ARCHIVE.sig")
+          WINDOWS_SIG=$(sig "$WINDOWS_ARCHIVE.sig")
+          MACOS_SIG=$(sig "$MACOS_ARCHIVE.sig")
+
+          if [ -z "$LINUX_SIG" ] || [ -z "$WINDOWS_SIG" ] || [ -z "$MACOS_SIG" ]; then
+            echo "One or more signatures came back empty:"
+            echo "linux sig len: ${#LINUX_SIG}, windows sig len: ${#WINDOWS_SIG}, macos sig len: ${#MACOS_SIG}"
+            exit 1
+          fi
+
           cat > latest.json <<JSON
           {
             "version": "$VERSION",
@@ -154,19 +177,19 @@ jobs:
             "pub_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "platforms": {
               "linux-x86_64": {
-                "signature": "$(sig "$LINUX_ARCHIVE.sig")",
+                "signature": "$LINUX_SIG",
                 "url": "$BASE/$LINUX_ARCHIVE"
               },
               "windows-x86_64": {
-                "signature": "$(sig "$WINDOWS_ARCHIVE.sig")",
+                "signature": "$WINDOWS_SIG",
                 "url": "$BASE/$WINDOWS_ARCHIVE"
               },
               "darwin-x86_64": {
-                "signature": "$(sig "$MACOS_ARCHIVE.sig")",
+                "signature": "$MACOS_SIG",
                 "url": "$BASE/$MACOS_ARCHIVE"
               },
               "darwin-aarch64": {
-                "signature": "$(sig "$MACOS_ARCHIVE.sig")",
+                "signature": "$MACOS_SIG",
                 "url": "$BASE/$MACOS_ARCHIVE"
               }
             }
