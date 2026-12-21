@@ -25,3 +25,4 @@ src-tauri/gen
 *.sln
 *.sw?
 .env.local
+/keystore-secrets/

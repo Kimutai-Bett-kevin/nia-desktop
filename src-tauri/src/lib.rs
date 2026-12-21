@@ -1,6 +1,9 @@
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+#[cfg(desktop)]
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize};
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 const ORB_SIZE: u32 = 72;
@@ -35,6 +38,7 @@ fn collapse_to_orb(window: tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(desktop)]
 fn toggle_panel(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("orb") {
         let _ = window.emit("toggle-panel", ());
@@ -43,10 +47,13 @@ fn toggle_panel(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init());
+
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new()
             .with_handler(|app, shortcut, event| {
                 let toggle_shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyN);
@@ -54,40 +61,45 @@ pub fn run() {
                     toggle_panel(app);
                 }
             })
-            .build())
+            .build());
+
+    builder
         .invoke_handler(tauri::generate_handler![expand_panel, collapse_to_orb])
         .setup(|app| {
             let handle = app.handle();
+            let _ = handle;
 
-            // Global hotkey: Alt+Shift+N opens/closes the panel.
-            let toggle_shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyN);
-            app.global_shortcut().register(toggle_shortcut)?;
+            #[cfg(desktop)]
+            {
+                // Global hotkey: Alt+Shift+N opens/closes the panel.
+                let toggle_shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyN);
+                app.global_shortcut().register(toggle_shortcut)?;
 
-            // Tray icon with show/hide + quit controls.
-            let show_hide = MenuItem::with_id(app, "show_hide", "Show/Hide Nia", true, None::<&str>)?;
-            let quit = PredefinedMenuItem::quit(app, Some("Quit Nia"))?;
-            let menu = Menu::with_items(app, &[&show_hide, &quit])?;
+                // Tray icon with show/hide + quit controls.
+                let show_hide = MenuItem::with_id(app, "show_hide", "Show/Hide Nia", true, None::<&str>)?;
+                let quit = PredefinedMenuItem::quit(app, Some("Quit Nia"))?;
+                let menu = Menu::with_items(app, &[&show_hide, &quit])?;
 
-            TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .menu(&menu)
-                .tooltip("Nia")
-                .on_menu_event(move |app, event| {
-                    if event.id() == "show_hide" {
-                        if let Some(window) = app.get_webview_window("orb") {
-                            let visible = window.is_visible().unwrap_or(true);
-                            if visible {
-                                let _ = window.hide();
-                            } else {
-                                let _ = window.show();
-                                let _ = window.set_focus();
+                TrayIconBuilder::new()
+                    .icon(app.default_window_icon().unwrap().clone())
+                    .menu(&menu)
+                    .tooltip("Nia")
+                    .on_menu_event(move |app, event| {
+                        if event.id() == "show_hide" {
+                            if let Some(window) = app.get_webview_window("orb") {
+                                let visible = window.is_visible().unwrap_or(true);
+                                if visible {
+                                    let _ = window.hide();
+                                } else {
+                                    let _ = window.show();
+                                    let _ = window.set_focus();
+                                }
                             }
                         }
-                    }
-                })
-                .build(app)?;
+                    })
+                    .build(app)?;
+            }
 
-            let _ = handle;
             Ok(())
         })
         .run(tauri::generate_context!())
