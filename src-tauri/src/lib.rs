@@ -2,24 +2,35 @@
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 #[cfg(desktop)]
 use tauri::tray::TrayIconBuilder;
-use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize};
+use tauri::{Emitter, LogicalPosition, LogicalSize, Manager};
 #[cfg(desktop)]
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-const ORB_SIZE: u32 = 72;
-const PANEL_WIDTH: u32 = 360;
-const PANEL_HEIGHT: u32 = 480;
+const ORB_SIZE: f64 = 72.0;
+const PANEL_WIDTH: f64 = 360.0;
+const PANEL_HEIGHT: f64 = 480.0;
+
+// window.outer_position()/set_size() work in physical pixels, but the window
+// in tauri.conf.json and all the CSS sizing is defined in logical pixels. On
+// a 100%-scaled display (physical == logical) mixing the two goes unnoticed;
+// on Windows' common 125%/150% scaling it silently shrinks the webview's
+// visible area, cropping the bottom of the panel off (e.g. the mic button).
+// Always convert through the window's own scale factor instead.
 
 #[tauri::command]
 fn expand_panel(window: tauri::WebviewWindow) -> Result<(), String> {
-    let pos = window.outer_position().map_err(|e| e.to_string())?;
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let pos = window
+        .outer_position()
+        .map_err(|e| e.to_string())?
+        .to_logical::<f64>(scale);
     window
-        .set_size(PhysicalSize::new(PANEL_WIDTH, PANEL_HEIGHT))
+        .set_size(LogicalSize::new(PANEL_WIDTH, PANEL_HEIGHT))
         .map_err(|e| e.to_string())?;
     // Keep the panel anchored to the orb's top-left corner so it opens in place.
-    let new_x = (pos.x - (PANEL_WIDTH as i32 - ORB_SIZE as i32)).max(0);
+    let new_x = (pos.x - (PANEL_WIDTH - ORB_SIZE)).max(0.0);
     window
-        .set_position(PhysicalPosition::new(new_x, pos.y))
+        .set_position(LogicalPosition::new(new_x, pos.y))
         .map_err(|e| e.to_string())?;
     window.set_resizable(false).map_err(|e| e.to_string())?;
     Ok(())
@@ -27,13 +38,17 @@ fn expand_panel(window: tauri::WebviewWindow) -> Result<(), String> {
 
 #[tauri::command]
 fn collapse_to_orb(window: tauri::WebviewWindow) -> Result<(), String> {
-    let pos = window.outer_position().map_err(|e| e.to_string())?;
-    let new_x = pos.x + (PANEL_WIDTH as i32 - ORB_SIZE as i32);
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let pos = window
+        .outer_position()
+        .map_err(|e| e.to_string())?
+        .to_logical::<f64>(scale);
+    let new_x = pos.x + (PANEL_WIDTH - ORB_SIZE);
     window
-        .set_size(PhysicalSize::new(ORB_SIZE, ORB_SIZE))
+        .set_size(LogicalSize::new(ORB_SIZE, ORB_SIZE))
         .map_err(|e| e.to_string())?;
     window
-        .set_position(PhysicalPosition::new(new_x, pos.y))
+        .set_position(LogicalPosition::new(new_x, pos.y))
         .map_err(|e| e.to_string())?;
     Ok(())
 }
