@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getVersion } from "@tauri-apps/api/app";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { VoiceClient } from "./voice";
@@ -74,9 +75,11 @@ orb.addEventListener("click", (e) => {
 
 closeBtn.addEventListener("click", () => closePanel());
 
-settingsBtn.addEventListener("click", () => {
-  // Settings surface isn't built yet; this is a placeholder for Phase 3+.
-  console.log("Settings not implemented in this prototype yet.");
+let lastUpdateStatus = "Checking for updates\u2026";
+
+settingsBtn.addEventListener("click", async () => {
+  const version = await getVersion();
+  showTranscriptMessage(`Nia v${version}. ${lastUpdateStatus}`);
 });
 
 // Single mic button: tap to unmute and start listening continuously (no
@@ -110,10 +113,14 @@ async function checkForUpdates() {
   try {
     const update = await check();
     if (update) {
+      lastUpdateStatus = `Update ${update.version} found, installing\u2026`;
       await update.downloadAndInstall();
       await relaunch();
+    } else {
+      lastUpdateStatus = "No update available \u2014 you're on the latest version.";
     }
   } catch (err) {
+    lastUpdateStatus = `Update check failed: ${err instanceof Error ? err.message : String(err)}`;
     console.error("update check failed", err);
   }
 }
