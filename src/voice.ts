@@ -10,6 +10,10 @@ const APP_TOKEN = import.meta.env.VITE_NIA_APP_TOKEN as string | undefined;
 
 const MIC_SAMPLE_RATE = 16000;
 const PLAYBACK_SAMPLE_RATE = 24000;
+// Voice-activity detection: how loud counts as speech, and how long a
+// silence must last before we treat the turn as finished and send "end".
+const VAD_RMS_THRESHOLD = 0.012;
+const VAD_SILENCE_MS = 1200;
 
 export type VoiceClientState = "idle" | "listening" | "speaking" | "error";
 
@@ -49,6 +53,14 @@ export class VoiceClient {
 
   private playbackContext: AudioContext | null = null;
   private playbackCursor = 0;
+
+  // Continuous-listening state: `active` is true from the moment the user
+  // unmutes until they mute again, spanning any number of turns.
+  private active = false;
+  private armed = false;
+  private hasSpeech = false;
+  private lastVoiceAt = 0;
+  private silenceTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(callbacks: VoiceClientCallbacks) {
     this.callbacks = callbacks;
@@ -103,7 +115,12 @@ export class VoiceClient {
     try {
       const msg = JSON.parse(raw);
       if (msg.type === "turn_complete") {
-        this.callbacks.onState("idle");
+        if (this.active) {
+          // Keep the conversation going: open the next turn automatically.
+          this.beginTurn();
+        } else {
+          this.callbacks.onState("idle");
+        }
       } else if (msg.type === "error") {
         this.callbacks.onError(msg.message ?? "Unknown voice backend error.");
       }
@@ -140,10 +157,16 @@ export class VoiceClient {
     this.playbackCursor = startAt + buffer.duration;
   }
 
-  async startTurn(): Promise<void> {
+  // Unmute: open the mic once and keep listening/replying across turns,
+  // with no button to hold. Each turn ends itself after a short silence.
+  async start(): Promise<void> {
+    if (this.active) return;
+    this.active = true;
+
     try {
       await this.ensureSocket();
     } catch {
+      this.active = false;
       this.callbacks.onState("error");
       return;
     }
@@ -154,6 +177,7 @@ export class VoiceClient {
           audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
         });
       } catch {
+        this.active = false;
         this.callbacks.onError("Microphone access was denied or is unavailable.");
         this.callbacks.onState("error");
         return;
@@ -167,35 +191,73 @@ export class VoiceClient {
     this.micProcessor = this.micContext.createScriptProcessor(4096, 1, 1);
 
     this.micProcessor.onaudioprocess = (event) => {
-      if (this.socket?.readyState !== WebSocket.OPEN) return;
       const input = event.inputBuffer.getChannelData(0);
+
+      let sumSquares = 0;
+      for (let i = 0; i < input.length; i++) sumSquares += input[i] * input[i];
+      const rms = Math.sqrt(sumSquares / input.length);
+      if (rms > VAD_RMS_THRESHOLD) {
+        this.hasSpeech = true;
+        this.lastVoiceAt = Date.now();
+      }
+
+      if (!this.armed || this.socket?.readyState !== WebSocket.OPEN) return;
       this.socket.send(floatTo16BitPCM(input));
     };
 
     this.micSource.connect(this.micProcessor);
     this.micProcessor.connect(this.micContext.destination);
 
-    this.socket!.send(JSON.stringify({ type: "start" }));
-    this.callbacks.onState("listening");
+    this.silenceTimer = setInterval(() => {
+      if (!this.armed || !this.hasSpeech) return;
+      if (Date.now() - this.lastVoiceAt >= VAD_SILENCE_MS) {
+        this.finishTurn();
+      }
+    }, 150);
+
+    this.beginTurn();
   }
 
-  endTurn(): void {
+  // Mute: stop listening entirely and close out any turn in progress.
+  stop(): void {
+    this.active = false;
+    if (this.silenceTimer) {
+      clearInterval(this.silenceTimer);
+      this.silenceTimer = null;
+    }
+    if (this.armed && this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type: "end" }));
+    }
+    this.armed = false;
+
     this.micProcessor?.disconnect();
     this.micSource?.disconnect();
     this.micContext?.close();
     this.micProcessor = null;
     this.micSource = null;
     this.micContext = null;
+  }
 
+  private beginTurn(): void {
+    if (!this.active || this.socket?.readyState !== WebSocket.OPEN) return;
+    this.hasSpeech = false;
+    this.lastVoiceAt = Date.now();
+    this.armed = true;
+    this.socket.send(JSON.stringify({ type: "start" }));
+    this.callbacks.onState("listening");
+  }
+
+  private finishTurn(): void {
+    this.armed = false;
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({ type: "end" }));
     }
     // Server starts streaming the reply next; onState("speaking") fires when
-    // the first audio chunk arrives.
+    // the first audio chunk arrives. beginTurn() runs again on "turn_complete".
   }
 
   dispose(): void {
-    this.endTurn();
+    this.stop();
     this.micStream?.getTracks().forEach((track) => track.stop());
     this.micStream = null;
     this.socket?.close();

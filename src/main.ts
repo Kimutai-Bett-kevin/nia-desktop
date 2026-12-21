@@ -10,16 +10,15 @@ const orb = document.querySelector<HTMLDivElement>("#orb")!;
 const micBadge = document.querySelector<HTMLDivElement>("#mic-badge")!;
 const panel = document.querySelector<HTMLElement>("#panel")!;
 const statusLabel = document.querySelector<HTMLSpanElement>("#status-label")!;
-const muteBtn = document.querySelector<HTMLButtonElement>("#mute-btn")!;
 const closeBtn = document.querySelector<HTMLButtonElement>("#close-btn")!;
 const settingsBtn = document.querySelector<HTMLButtonElement>("#settings-btn")!;
-const talkBtn = document.querySelector<HTMLButtonElement>("#talk-btn")!;
+const micToggleBtn = document.querySelector<HTMLButtonElement>("#mic-toggle-btn")!;
 const transcript = document.querySelector<HTMLDivElement>("#transcript")!;
 
 type VoiceState = "idle" | "listening" | "speaking" | "muted" | "error";
 
 let panelOpen = false;
-let muted = false;
+let muted = true;
 
 function setVoiceState(state: VoiceState) {
   orb.dataset.state = state;
@@ -44,7 +43,7 @@ const voiceClient = new VoiceClient({
   onState: (state) => {
     if (muted) return;
     setVoiceState(state);
-    if (state === "idle") showTranscriptMessage("Listening for the next turn. Hold the button below to talk.");
+    if (state === "listening") showTranscriptMessage("Listening\u2026 just speak, Nia will reply when you pause.");
   },
   onError: (message) => {
     showTranscriptMessage(message);
@@ -80,22 +79,23 @@ settingsBtn.addEventListener("click", () => {
   console.log("Settings not implemented in this prototype yet.");
 });
 
-muteBtn.addEventListener("click", () => {
+// Single mic button: tap to unmute and start listening continuously (no
+// hold needed, Nia replies whenever you pause), tap again to mute.
+micToggleBtn.addEventListener("click", () => {
   muted = !muted;
   micBadge.hidden = !muted;
-  muteBtn.textContent = muted ? "\u{1F507}" : "\u{1F3A4}";
-  if (muted) voiceClient.endTurn();
-  setVoiceState(muted ? "muted" : "idle");
+  micToggleBtn.dataset.active = String(!muted);
+  micToggleBtn.title = muted ? "Tap to talk" : "Tap to mute";
+  if (muted) {
+    voiceClient.stop();
+    setVoiceState("muted");
+    showTranscriptMessage("Tap the mic and start talking to Nia.");
+  } else {
+    voiceClient.start();
+  }
 });
 
-talkBtn.addEventListener("mousedown", () => {
-  if (muted) return;
-  voiceClient.startTurn();
-});
-talkBtn.addEventListener("mouseup", () => {
-  if (muted) return;
-  voiceClient.endTurn();
-});
+setVoiceState("muted");
 
 // Alt+Shift+N (registered on the Rust side) asks the frontend to toggle the panel.
 appWindow.listen("toggle-panel", () => {
