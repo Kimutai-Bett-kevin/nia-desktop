@@ -3,6 +3,10 @@
 // Wire protocol matches nia-backend/main.py's /ws/voice handler.
 
 const BACKEND_WS = import.meta.env.VITE_NIA_BACKEND_WS as string | undefined;
+// Shared secret baked into official builds at compile time, so the public
+// backend can tell "the real Nia app" apart from anything else, without any
+// user-facing sign-in.
+const APP_TOKEN = import.meta.env.VITE_NIA_APP_TOKEN as string | undefined;
 
 const MIC_SAMPLE_RATE = 16000;
 const PLAYBACK_SAMPLE_RATE = 24000;
@@ -12,9 +16,6 @@ export type VoiceClientState = "idle" | "listening" | "speaking" | "error";
 export interface VoiceClientCallbacks {
   onState: (state: VoiceClientState) => void;
   onError: (message: string) => void;
-  // Returns the signed-in client's current Firebase ID token, or null if
-  // nobody is signed in. Called fresh for every connection attempt.
-  getIdToken: () => Promise<string | null>;
 }
 
 function floatTo16BitPCM(input: Float32Array): ArrayBuffer {
@@ -65,15 +66,8 @@ export class VoiceClient {
       throw new Error(message);
     }
 
-    const idToken = await this.callbacks.getIdToken();
-    if (!idToken) {
-      const message = "You're not signed in.";
-      this.callbacks.onError(message);
-      throw new Error(message);
-    }
-
     this.socketReady = new Promise((resolve, reject) => {
-      const url = `${BACKEND_WS}?token=${encodeURIComponent(idToken)}`;
+      const url = APP_TOKEN ? `${BACKEND_WS}?token=${encodeURIComponent(APP_TOKEN)}` : BACKEND_WS!;
       const ws = new WebSocket(url);
       ws.binaryType = "arraybuffer";
 
